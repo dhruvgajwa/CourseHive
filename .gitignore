@@ -52,5 +52,9 @@ functions/firebaseKey.json
 functions/Vapidkeys.js
 src/environments/
 
+# Pendo build tracking (generated per build; manifest is private)
+/src/pendo-build.js
+/.pendo-build/
+
 
 
