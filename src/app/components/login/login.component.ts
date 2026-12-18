@@ -15,6 +15,7 @@ import { PushServiceService } from '../../services/Pushservice/push-service.serv
 import { SwPush , SwUpdate} from '@angular/service-worker';
 import {DataSharingService} from '../../services/DataService/data-sharing.service';
 import { environment} from '../../../environments/environment';
+import { trackPendoEvent } from '../../Utils/pendo-track';
 @Component({
   selector: 'app-login',
   templateUrl: './login.component.html',
@@ -194,6 +195,11 @@ Login(content: any) {
   this.authservice.login(this.email, this.password)
   .then((res: any) => {
     console.log('USer data is =>',res);
+    // Pendo: the student signed in with email and password
+    trackPendoEvent('Logged in', {
+      login_method: 'email_password',
+      email_verified: !!(res && res.user && res.user.emailVerified)
+    });
     this.firebaseService.getMyProfileData(this.authservice.getMyFId()).subscribe( (_doc: Profile) => {
       console.log(_doc);
       this.dataSharingService.setProfileData(_doc);
@@ -238,6 +244,10 @@ Login(content: any) {
 sendPasswordResetEmaail(content: any) {
   this.authservice.sendPasswordResetEmaail(this.email).then(_ => {
     console.log( _ );
+    // Pendo: Firebase accepted the password reset request and sent the link
+    trackPendoEvent('Password reset email sent', {
+      source: 'login_page'
+    });
     this.resetMessage = 'Link sent to your email address ' + this.email ;
     this.modalService.open(content);
   }).catch( err => {
@@ -303,6 +313,11 @@ signUpUsingEmailAndPassword() {
         });
         this.authservice.updateBAsicProfileDetails(this.image, this.name).then( _ => {
           this.authservice.sendVerificationMail(this.email).then( _ => {
+            // Pendo: account and profile are created and the verification email is sent
+            trackPendoEvent('Account created', {
+              signup_method: 'email_password',
+              verification_email_sent: true
+            });
 
             this.router.navigate(['/home']);
           });

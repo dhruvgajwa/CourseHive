@@ -12,6 +12,7 @@ import { Observable } from 'rxjs';
 import { AngularFirestore } from '@angular/fire/firestore';
 import { MyNotifications, Profile, MyPinnedCourses, StudentsInPinnedCourse } from 'src/app/Models/Profile';
 import {DataSharingService} from '../../services/DataService/data-sharing.service';
+import { trackPendoEvent } from '../../Utils/pendo-track';
 
 // So, there is no auth gaurd on this page, So, has to call the data
 @Component({
@@ -381,6 +382,7 @@ export class CourseDetailsComponent implements OnInit {
           console.log(s);
           this.uploadContent.documentAddress = s;
           this.uploadContent.fId = this.afs.createId();
+          const uploadedContent = this.uploadContent;
           this.firebaseService.UploadContent(this.uploadContent, this.courseId).then( _ => { 
             // content has been uploaded!
             // now send a async request to send notification to all the 
@@ -399,9 +401,8 @@ export class CourseDetailsComponent implements OnInit {
               // this response is an object
               let allList = Object.values(res);
               console.log(allList, res, typeof(res));
-              allList.forEach(student => {
-                this.firebaseService.addNotificationToStudent(student['studentFID'], notification);
-              });
+              const studentFIDs: string[] = (allList as StudentsInPinnedCourse[]).map(student => student.studentFID);
+              this.firebaseService.notifyStudentsWhoPinnedCourse(this.courseId, uploadedContent.fId, studentFIDs, notification);
               
             })
             this.isImageUploaded = false;
@@ -410,7 +411,14 @@ export class CourseDetailsComponent implements OnInit {
             this.course.contents.unshift(this.uploadContent);
 
             // Adding to myUploads
-            this.firebaseService.AddToMyUploads(this.uploadContent, this.myFId);
+            this.firebaseService.AddToMyUploads(uploadedContent, this.myFId).then(() => {
+              // Pendo: the resource is saved to the course and added to the uploader's My Uploads
+              trackPendoEvent('Resource uploaded', {
+                course_id: uploadedContent.courseId,
+                document_type: uploadedContent.documentType || '',
+                file_type: uploadedContent.fileType || ''
+              });
+            });
             });
         });
       } else {

@@ -5,6 +5,10 @@ import { firestore } from 'firebase';
 import { FAQ, Answer, Content, Review, Course } from '../Models/Course';
 import { Profile, SKILLS, StudentsInSkills, MySkills, MyNotifications, MyPinnedCourses, StudentsInPinnedCourse } from '../Models/Profile';
 import {AngularFireDatabase } from '@angular/fire/database';
+import { trackPendoEvent } from '../Utils/pendo-track';
+
+// Resources whose pinned-course followers were already reported to Pendo in this session.
+const notifiedResourceIds = new Set<string>();
 
 @Injectable({
   providedIn: 'root'
@@ -59,6 +63,7 @@ export class FirebaseService {
         upVotedBy: firestore.FieldValue.arrayUnion(myFId)
       }
     ).then( _ => {
+      this.trackVoteRecorded('upvote', 'review', courseId, true);
       this.afs.collection('Courses').doc(courseId).collection('reviews').doc(reviewId).update(
         {
           downVotedBy: firestore.FieldValue.arrayRemove(myFId)
@@ -84,7 +89,9 @@ export class FirebaseService {
       {
         upVotedBy: firestore.FieldValue.arrayUnion(myFId)
       }
-    );
+    ).then( _ => {
+      this.trackVoteRecorded('upvote', 'review', courseId, false);
+    });
     this.afs.collection('Profiles').doc(fromFId).collection('myReviews').doc(reviewId).update(
       {
         upVotedBy: firestore.FieldValue.arrayUnion(myFId)
@@ -116,6 +123,7 @@ export class FirebaseService {
         downVotedBy: firestore.FieldValue.arrayUnion(myFId)
       }
     ).then( _ => {
+      this.trackVoteRecorded('downvote', 'review', courseId, true);
       this.afs.collection('Courses').doc(courseId).collection('reviews').doc(reviewId).update(
         {
          upVotedBy: firestore.FieldValue.arrayRemove(myFId)
@@ -142,7 +150,9 @@ export class FirebaseService {
       {
         downVotedBy: firestore.FieldValue.arrayUnion(myFId)
       }
-    );
+    ).then( _ => {
+      this.trackVoteRecorded('downvote', 'review', courseId, false);
+    });
     this.afs.collection('Profiles').doc(fromFId).collection('myReviews').doc(reviewId).update(
       {
         downVotedBy: firestore.FieldValue.arrayUnion(myFId)
@@ -168,14 +178,28 @@ export class FirebaseService {
 
     return this.afs.collection('Courses').doc(courseNumber).collection('fAQs').add(
       Object.assign({}, question)
-    );
+    ).then(ref => {
+      // Pendo: the question is saved to the course FAQ
+      trackPendoEvent('Question asked', {
+        course_id: courseNumber,
+        question_length: que.length
+      });
+      return ref;
+    });
 
   }
 
 
   AnswerAQuestion(answer: Answer, questionId: string, courseId: string) {
     return this.afs.collection('Courses').doc(courseId).collection('fAQs').doc(questionId).
-    collection('answers').doc(answer.fId).set(Object.assign({}, answer));
+    collection('answers').doc(answer.fId).set(Object.assign({}, answer)).then(_ => {
+      // Pendo: the answer is saved to the course FAQ question
+      trackPendoEvent('Question answered', {
+        course_id: courseId,
+        question_id: questionId,
+        answer_length: answer.answer ? answer.answer.length : 0
+      });
+    });
   }
 
   UploadContent(content: Content, courseId: string) {
@@ -215,6 +239,7 @@ export class FirebaseService {
         upVotedBy: firestore.FieldValue.arrayUnion(myFId)
       }
     ).then( _ => {
+      this.trackVoteRecorded('upvote', 'resource', courseId, true);
       this.afs.collection('Courses').doc(courseId).collection('contents').doc(contentId).update(
         {
           downVotedBy: firestore.FieldValue.arrayRemove(myFId)
@@ -241,7 +266,9 @@ export class FirebaseService {
       {
         upVotedBy: firestore.FieldValue.arrayUnion(myFId)
       }
-    );
+    ).then( _ => {
+      this.trackVoteRecorded('upvote', 'resource', courseId, false);
+    });
 
     this.afs.collection('Profiles').doc(fromFId).collection('myUploads').doc(contentId).update(
       {
@@ -274,6 +301,7 @@ export class FirebaseService {
         downVotedBy: firestore.FieldValue.arrayUnion(myFId)
       }
     ).then( _ => {
+      this.trackVoteRecorded('downvote', 'resource', courseId, true);
       this.afs.collection('Courses').doc(courseId).collection('contents').doc(contentId).update(
         {
          upVotedBy: firestore.FieldValue.arrayRemove(myFId)
@@ -299,7 +327,9 @@ export class FirebaseService {
       {
         downVotedBy: firestore.FieldValue.arrayUnion(myFId)
       }
-    );
+    ).then( _ => {
+      this.trackVoteRecorded('downvote', 'resource', courseId, false);
+    });
     this.afs.collection('Profiles').doc(fromFId).collection('myUploads').doc(contentId).update(
       {
         downVotedBy: firestore.FieldValue.arrayUnion(myFId)
@@ -336,14 +366,20 @@ export class FirebaseService {
   }
 
   AddToMyUploads(content: Content, myFid: string) {
-    this.afs.collection('Profiles').doc(myFid).collection('myUploads').doc(content.fId)
+    return this.afs.collection('Profiles').doc(myFid).collection('myUploads').doc(content.fId)
     .set(Object.assign({}, content));
   }
 
 
   AddToMyReviews(review: Review, myFid: string) {
     this.afs.collection('Profiles').doc(myFid).collection('myReviews').doc(review.fId)
-    .set(Object.assign({}, review));
+    .set(Object.assign({}, review)).then(_ => {
+      // Pendo: the review is saved to the course and the author's My Reviews
+      trackPendoEvent('Course review posted', {
+        course_id: review.courseId,
+        review_length: review.review ? review.review.length : 0
+      });
+    });
   }
 
   getReviewsById(fId: string) {
@@ -355,25 +391,49 @@ export class FirebaseService {
   deleteReview(review: Review, myFId: string) {
     return this.afs.collection('Courses').doc(review.courseId).collection('reviews')
     .doc(review.fId).delete().then( _ => {
-      this.afs.collection('Profiles').doc(myFId).collection('myReviews').doc(review.fId).delete();
+      this.afs.collection('Profiles').doc(myFId).collection('myReviews').doc(review.fId).delete().then(() => {
+        // Pendo: the student's own review is deleted
+        trackPendoEvent('Review deleted', {
+          course_id: review.courseId
+        });
+      });
     });
   }
   deleteContent(content: Content, myFid: string) {
     return this.afs.collection('Courses').doc(content.courseId).collection('contents')
     .doc(content.fId).delete().then( _ => {
-      this.afs.collection('Profiles').doc(myFid).collection('myUploads').doc(content.fId).delete();
+      this.afs.collection('Profiles').doc(myFid).collection('myUploads').doc(content.fId).delete().then(() => {
+        // Pendo: the resource is deleted from the course and My Uploads
+        trackPendoEvent('Upload deleted', {
+          course_id: content.courseId,
+          document_type: content.documentType || '',
+          file_type: content.fileType || ''
+        });
+      });
     }); 
   }
   deleteAnswer(answer: Answer, courseId: string, questionFid: string, answerId: string ) {
     return this.afs.collection('Courses').doc(courseId).collection('fAQs').doc(questionFid).collection('answers')
-    .doc(answerId).delete();
+    .doc(answerId).delete().then(_ => {
+      // Pendo: the student's own answer is removed from the question
+      trackPendoEvent('Answer deleted', {
+        course_id: courseId,
+        question_id: questionFid
+      });
+    });
   }
 
   // All these are untested
   setNewSkill(skill: SKILLS) {
    skill.id = this.db.createPushId();
     return this.db.list<SKILLS>('skills').set(skill.id, Object.assign({},skill)).then(_ => {
-      this.db.list('Skills').set(skill.id, Object.assign({},skill))
+      this.db.list('Skills').set(skill.id, Object.assign({}, skill)).then(() => {
+        // Pendo: a new skill is created in the skills directory
+        trackPendoEvent('Skill created', {
+          skill_id: skill.id,
+          skill_name: skill.name || ''
+        });
+      });
     });
   }
 
@@ -386,7 +446,13 @@ export class FirebaseService {
   }
   // not tested
   addStudentToSkill(student: StudentsInSkills,skillID: string){
-    return this.db.list<StudentsInSkills>(`Skills/${skillID}/students`).set(student.studentFId, Object.assign({},student));
+    return this.db.list<StudentsInSkills>(`Skills/${skillID}/students`).set(student.studentFId, Object.assign({}, student))
+    .then(_ => {
+      // Pendo: the skill is on the student's profile and the student is listed under that skill
+      trackPendoEvent('Skill added to profile', {
+        skill_id: skillID
+      });
+    });
 
 
   }
@@ -407,7 +473,14 @@ export class FirebaseService {
   removeSkillFromMySkills(myFID: string, skill: MySkills){
     return this.afs.collection('Profiles').doc(myFID).update({
       mySkills: firestore.FieldValue.arrayRemove(Object.assign({},skill))
-    })
+    }).then(_ => {
+      // Pendo: the skill is removed from the student's profile
+      trackPendoEvent('Skill removed from profile', {
+        skill_id: skill.id,
+        skill_name: skill.name || '',
+        expertise_level: skill.expertiseLevel || ''
+      });
+    });
   }
   removeMyStudentObjectAfterIRemoveASkill(myFirebaseID: string,skillID: string){
        return this.db.list<StudentsInSkills>(`Skills/${skillID}/students`).remove(myFirebaseID);
@@ -428,11 +501,25 @@ export class FirebaseService {
 
   // create a notification component
   addNotificationToStudent(studentFID: string, notification:MyNotifications ) {
-    this.afs.collection('Profiles').doc(studentFID).update(
+    return this.afs.collection('Profiles').doc(studentFID).update(
       {
         myNotifications: firestore.FieldValue.arrayUnion(Object.assign({},notification))
       }
     );
+  }
+
+  // Sends the new-resource notification to every student who pinned the course
+  notifyStudentsWhoPinnedCourse(courseId: string, resourceId: string, studentFIDs: string[], notification: MyNotifications) {
+    return Promise.all(studentFIDs.map(fID => this.addNotificationToStudent(fID, notification))).then(_ => {
+      // Pendo: students who pinned the course received the notification (once per resource)
+      if (studentFIDs.length > 0 && !notifiedResourceIds.has(resourceId)) {
+        notifiedResourceIds.add(resourceId);
+        trackPendoEvent('Pinned-course followers notified', {
+          course_id: courseId,
+          followers_notified: studentFIDs.length
+        });
+      }
+    });
   }
 
   cleanNotifications(studentFID: string) {
@@ -440,7 +527,10 @@ export class FirebaseService {
       {
         myNotifications: []
       }
-    );
+    ).then(_ => {
+      // Pendo: all of the student's in-app notifications are removed
+      trackPendoEvent('Notifications cleared');
+    });
   }
 
   // Get skill with details
@@ -457,7 +547,13 @@ export class FirebaseService {
 
   AddStudentReferenceInPinnedCourse(s: StudentsInPinnedCourse, courseID: string){
     // PinnedCoursesList/courseID/syudentsPinnedThisCourse/
-   return this.db.list(`PinnedCoursesList/${courseID}/studentsPinnedThisCourse`).set(s.studentFID, Object.assign({},s));
+   return this.db.list(`PinnedCoursesList/${courseID}/studentsPinnedThisCourse`).set(s.studentFID, Object.assign({}, s))
+   .then(_ => {
+     // Pendo: the course is in the student's pinned courses and the student is a follower of the course
+     trackPendoEvent('Course pinned', {
+       course_id: courseID
+     });
+   });
   }
 
 
@@ -468,11 +564,27 @@ export class FirebaseService {
   removeCourseFromMyPinnedCourses(myFID: string, pc: MyPinnedCourses){
     return this.afs.collection('Profiles').doc(myFID).update({
       myPinnedCourses: firestore.FieldValue.arrayRemove(Object.assign({},pc)) // update multiple pin coourses at the same time
-    })
+    }).then(_ => {
+      // Pendo: the course is removed from the student's pinned courses
+      trackPendoEvent('Course unpinned', {
+        course_id: pc.id,
+        course_name: pc.name || ''
+      });
+    });
   }
   getAllStudentPinnedThisCourse(courseID: string) {
     console.log(courseID);
     return this.db.list(`PinnedCoursesList/${courseID.toUpperCase()}/studentsPinnedThisCourse`).valueChanges();
+  }
+
+  // Pendo: an upvote or downvote on a resource or review is saved
+  private trackVoteRecorded(voteType: string, targetType: string, courseId: string, replacedOppositeVote: boolean) {
+    trackPendoEvent('Vote recorded', {
+      vote_type: voteType,
+      target_type: targetType,
+      course_id: courseId,
+      replaced_opposite_vote: replacedOppositeVote
+    });
   }
 }
 

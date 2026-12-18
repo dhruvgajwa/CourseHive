@@ -1,6 +1,7 @@
 import { Component, OnInit } from '@angular/core';
 import { AuthService} from '../../services/auth.service';
 import { Router } from '@angular/router';
+import { trackPendoEvent } from '../../Utils/pendo-track';
 @Component({
   selector: 'app-verify-email',
   templateUrl: './verify-email.component.html',
@@ -25,6 +26,10 @@ export class VerifyEmailComponent implements OnInit {
   SendVerificationLink() {
     this.authService.sendVerificationMail(this.email).then ( _ => {
       this.linkSentAgain = true;
+      // Pendo: a new verification email is sent from the Verify Email page
+      trackPendoEvent('Verification email resent', {
+        source: 'verify_email_page'
+      });
     });
   }
 

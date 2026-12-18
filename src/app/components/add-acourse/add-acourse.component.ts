@@ -2,6 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { Course } from 'src/app/Models/Course';
 import { FirebaseService } from '../../services/firebase.service';
 import { Router } from '@angular/router';
+import { trackPendoEvent } from '../../Utils/pendo-track';
 @Component({
   selector: 'app-add-acourse',
   templateUrl: './add-acourse.component.html',
@@ -36,6 +37,11 @@ export class AddACourseComponent implements OnInit {
     }
 
     this.firebaseService.AddACourse(this.course).then( _ => {
+      // Pendo: the new course is saved to the catalog, before its course page opens
+      trackPendoEvent('Course added', {
+        course_id: this.course.id,
+        department: this.course.id.slice(0, 2)
+      });
       this.router.navigate(['course/' + this.course.id]);
     });
   }
