@@ -36,6 +36,14 @@ export class AddACourseComponent implements OnInit {
     }
 
     this.firebaseService.AddACourse(this.course).then( _ => {
+      // Track successful course save
+      pendo.track('course_created', {
+        course_id: this.course.id,
+        course_name: this.course.name,
+        instructerName: this.course.instructerName,
+        credits: this.course.credits,
+        slot: this.course.slot
+      });
       this.router.navigate(['course/' + this.course.id]);
     });
   }
